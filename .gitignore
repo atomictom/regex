@@ -1,4 +1,4 @@
 /dist/*
 *.o
 *.hi
-.stack_work/*
+.stack-work/*
