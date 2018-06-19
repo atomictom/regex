@@ -1,0 +1,10 @@
+= Basic =
+
+Regex :: Alternative
+Alternative :: Concat { "|" Concat }
+Concat :: Kleene {Kleene}
+Kleene :: Atom ["*"]
+Atom :: Char | Special | Parenthetical
+Char :: <a non special character>
+Special :: "\*" | "\|" | "\(" | "\)" | "\\"
+Parenthetical :: "(" Regex ")"

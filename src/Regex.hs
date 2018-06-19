@@ -12,49 +12,15 @@ import qualified Data.List as List
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 
-tests = [ "" -- Empty
-        -- Single Chars
-        , "a"
-        , "\\|"
-        , "\\*"
-        , "\\("
-        , "\\)"
-        , "\\\\"
-        -- Concatenation
-        , "ab"
-        , "a\\|"
-        , "a\\*"
-        , "a\\("
-        , "a\\)"
-        , "a\\\\"
-        , "abc"
-        -- Kleene
-        , "a*"
-        , "ab*"
-        , "abc*"
-        -- Alternation
-        , "a|b"
-        , "a|b|c"
-        , "ax|by|cz"
-        , "ax*|b*y|cz*"
-        -- Parenthesis
-        , "(a)"
-        , "(ax)*||cz*"
-        , "(ax)*|cz|"
-        ]
-
-runTest :: String -> IO ()
-runTest s = print (parseResult s regex)
-
-main :: IO ()
-main = mapM_ runTest tests
-
 data Regex = Alternative Regex Regex
            | Concat Regex Regex
            | Kleene Regex
            | MatchChar Char
            | MatchEmpty
            deriving Show
+
+parseRegex :: String -> Either String Regex
+parseRegex s = parseResult s regex
 
 regex :: Parser Regex
 regex = alternative
