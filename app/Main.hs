@@ -2,39 +2,9 @@ module Main where
 
 import Regex
 
-tests = [ "" -- Empty
-        -- Single Chars
-        , "a"
-        , "\\|"
-        , "\\*"
-        , "\\("
-        , "\\)"
-        , "\\\\"
-        -- Concatenation
-        , "ab"
-        , "a\\|"
-        , "a\\*"
-        , "a\\("
-        , "a\\)"
-        , "a\\\\"
-        , "abc"
-        -- Kleene
-        , "a*"
-        , "ab*"
-        , "abc*"
-        -- Alternation
-        , "a|b"
-        , "a|b|c"
-        , "ax|by|cz"
-        , "ax*|b*y|cz*"
-        -- Parenthesis
-        , "(a)"
-        , "(ax)*||cz*"
-        , "(ax)*|cz|"
-        ]
-
-runTest :: String -> IO ()
-runTest = print . parseRegex
-
 main :: IO ()
-main = mapM_ runTest tests
+main = return ()
+-- main = do
+--     case parseRegex "href=(\"|')(w|.|g|o|l|e|c|m)*(\"|')" of
+--       Right r -> print (match r "href=\"www.google.com\">")
+--       Left err -> print err

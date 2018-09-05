@@ -120,7 +120,7 @@ anyBut but = Parser parseAnyBut
       | otherwise = Success x xs
 
 eof :: Parser ()
-eof = Parser $ \s -> if null s then Success () "" else Fail "Expected EOF."
+eof = Parser $ \s -> if null s then Success () "" else Fail (printf "Expected EOF, got %s" s)
 
 literal :: String -> Parser String
 literal l = Parser parseLiteral
@@ -162,6 +162,17 @@ chainr1 p op = do
     return $ case r of
                Nothing -> x
                Just (g, y) -> g x y
+
+chainl :: Parser a -> Parser (a -> a -> a) -> Parser a -> Parser a
+chainl p op d = do
+    x <- d
+    chainl' x
+  where
+    chainl' x = do
+      r <- optional ((,) <$> op <*> p)
+      case r of
+        Nothing -> return x
+        Just (g, y) -> chainl' (g x y)
 
 chainl1 :: Parser a -> Parser (a -> a -> a) -> Parser a
 chainl1 p op = do

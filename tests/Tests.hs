@@ -5,212 +5,199 @@ import Control.Applicative
 import Control.Monad
 import Data.Char
 import Parser
+import Regex
 import Test.QuickCheck.Arbitrary
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Tasty.TH
 import Test.Tasty.QuickCheck (testProperty, (==>))
 import Text.Regex.TDFA ((=~))
+import Text.Printf
 
 main :: IO ()
 main = $(defaultMainGenerator)
 
-isRight :: Either a b -> Bool
-isRight (Right _) = True
-isRight _ = False
+test_regexParse =
+    [ testCase "empty string" $ parseRegex "" @?= Right MatchEmpty
 
-isLeft :: Either a b -> Bool
-isLeft = not . isRight
+    , testGroup "Single Chars"
+      [ testCase "Normal char" $ parseRegex "a" @?= Right (MatchChar 'a')
 
-failRegexpMatch :: String -> Parse a -> Bool
-failRegexpMatch r (Fail e) = e =~ r
-failRegexpMatch _ _ = False
+      , testCase "Pipe char" $ parseRegex "\\|" @?= Right (MatchChar '|')
 
-instance Arbitrary a => Arbitrary (Parse a) where
-    arbitrary = do
-      x <- arbitrary
-      return $ case x of
-                 Just a -> Success a ""
-                 Nothing -> Fail "You lose."
+      , testCase "Asterisk char" $ parseRegex "\\*" @?= Right (MatchChar '*')
 
-instance Arbitrary a => Arbitrary (Parser a) where
-    arbitrary = arbitrary
+      , testCase "Open parenthesis char" $
+          parseRegex "\\(" @?= Right (MatchChar '(')
 
-test_Functor =
-    [ testGroup "Laws"
-      [ testProperty "Identity: fmap id = id" $
-          \i -> (i :: Int) >= 0 ==>
-            parseResult (show i) (fmap id digit) == parseResult (show i) digit
+      , testCase "Close parenthesis char" $
+          parseRegex "\\)" @?= Right (MatchChar ')')
 
-      , testProperty "Composition: fmap (g . f) = fmap g . fmap f" $
-          \i -> (i :: Int) >= 0 ==>
-            parseResult (show i) (fmap ((+7) . (*3)) digitInt) ==
-              parseResult (show i) (fmap (+7) . fmap (*3) $ digitInt)
+      , testCase "Backslash char" $ parseRegex "\\\\" @?= Right (MatchChar '\\')
       ]
 
-    , testCase "parseResult (fmap isDigit digit) succeeds" $
-        parseResult "2" (fmap isDigit digit) @?= Right True
+    , testGroup "Concatenation"
+      [ testCase "Two chars" $
+          parseRegex "ab" @?= Right (Concat (MatchChar 'a') (MatchChar 'b'))
 
-    , testCase "parseResult fmap digit to n+1 succeeds" $
-        parseResult "2" (fmap ((+1) . read . return) digit) @?= Right 3
-
-    , testCase "parseResult fmap failure does nothing" $
-        assert $ failRegexpMatch ".*123.*" $ parser (fmap (isDigit) digit) "cat"
-    ]
-
-test_Applicative =
-    [ testGroup "Laws"
-      [ testProperty "Identity: pure id <*> v = v" $
-          \s -> not (null s) ==>
-            parser (pure id <*> anyChar) s == parser anyChar s
-
-      , testProperty "Homomorphism: pure f <*> pure x = pure (f x)" $
-          \i -> let types = i :: Integer in
-            parser (pure (+1) <*> pure i) "" == parser (pure (i + 1)) ""
-
-      , testProperty "Interchange: u <*> pure y = pure ($ y) <*> u" $
-          \i j -> let types = (i :: Integer, j :: Integer) in
-            parser (pure (*j) <*> pure i) "" ==
-              parser (pure ($ i) <*> pure (*j)) ""
-
-      , testProperty
-          "Composition: pure (.) <*> u <*> v <*> w = u <*> (v <*> w)" $
-            \i j k -> let u = pure (* (i :: Integer))
-                          v = pure (+ (j :: Integer))
-                          w = pure (k :: Integer) in
-              parser (pure (.) <*> u <*> v <*> w) "" ==
-              parser (u <*> (v <*> w)) ""
+      , testCase "Three chars" $
+          parseRegex "cat" @?= Right (
+              Concat (Concat (MatchChar 'c') (MatchChar 'a')) (MatchChar 't'))
       ]
 
-    , testCase "parseResult pure succeeds" $
-        parseResult "2C" (pure 5) @?= Right 5
+    , testGroup "Kleene"
+      [ testCase "One char" $
+          parseRegex "a*" @?= Right (Kleene (MatchChar 'a'))
 
-    , testCase "parseResult ap succeeds" $
-        parseResult "24" (pure (+) <*> digitInt <*> digitInt) @?= Right 6
+      , testCase "Two chars" $
+          parseRegex "ab*" @?= Right (
+              Concat (MatchChar 'a') (Kleene (MatchChar 'b')))
 
-    , testCase "parseResult right ap succeeds" $
-        parseResult "2C" (digit *> upper) @?= Right 'C'
-
-    , testCase "parseResult right ap fails first parse" $
-        assert $ isLeft (parseResult "2C" (upper *> digit))
-
-    , testCase "parseResult right ap fails first parse" $
-        assert $ isLeft (parseResult "2C" (upper *> digit))
-
-    , testCase "parseResult right ap fails second parse" $
-        assert $ failRegexpMatch "Expected.*123.*" $
-          parser (digit *> digit) "2C"
-    ]
-
-test_Alternative =
-    [ testGroup "Laws"
-      [ testProperty "Left Identity: empty <|> x = x" $
-          \i -> (i :: Integer) >= 0 ==>
-            parser (empty <|> digit) (show i) == parser digit (show i)
-
-      , testProperty "Right Identity: x <|> empty = x" $
-          \i -> (i :: Integer) >= 0 ==>
-            parser (digit <|> empty) (show i) == parser digit (show i)
-
-      , testProperty "Associativity: x <|> (y <|> z) = (x <|> y) <|> z" $
-          \s -> parser (digit <|> (upper <|> lower)) s ==
-                parser ((digit <|> upper) <|> lower) s
+      , testCase "Parenthesis" $
+          parseRegex "(ab)*" @?= Right (
+              Kleene (Concat (MatchChar 'a') (MatchChar 'b')))
       ]
 
-    , testCase "First parser succeeds" $
-        parser (digit <|> upper) "2" @?= Success '2' ""
+    , testGroup "Alternative"
+      [ testCase "Optional char" $
+          parseRegex "a|" @?= Right (Alternative (MatchChar 'a') MatchEmpty)
 
-    , testCase "Second parser succeeds" $
-        parser (upper <|> digit) "2" @?= Success '2' ""
-    ]
+      , testCase "Two chars" $
+          parseRegex "a|b" @?= Right (
+              Alternative (MatchChar 'a') (MatchChar 'b'))
 
-test_Monad =
-    [ testGroup "Laws"
-      [ testProperty "Left Identity: return a >>= f = f a" $
-          \i -> let types = i :: Integer
-                    f = \x -> if x >= 0 then return x else empty in
-            parser (return i >>= f) "" == parser (f i) ""
+      , testCase "Many chars" $
+          parseRegex "ab|cd" @?= Right (
+              Alternative (Concat (MatchChar 'a') (MatchChar 'b'))
+                          (Concat (MatchChar 'c') (MatchChar 'd')))
 
-      , testProperty "Right Identity: m >>= return = m" $
-          \p -> let m = Parser $ \s -> (p :: Parse Integer) in
-            parser (m >>= return) "" == parser m ""
+      , testCase "Three ways" $
+          parseRegex "ab|cd|ef" @?= Right
+              (Alternative
+              (Alternative
+              (Concat (MatchChar 'a') (MatchChar 'b'))
+              (Concat (MatchChar 'c') (MatchChar 'd')))
+              (Concat (MatchChar 'e') (MatchChar 'f')))
 
-      , testProperty
-          "Associativity: ((m >>= f) >>= g) = m >>= (\\x -> f x >>= g)" $
-            \p -> let m = Parser $ \s -> (p :: Parse Integer)
-                      f = \x -> if x >= 0 then return x else empty
-                      g = \x -> if even x then return x else empty in
-              parser ((m >>= f) >>= g) "" == parser (m >>= (\x -> f x >>= g)) ""
-      ]
-
-    , testCase "Parse Int Success" $
-        let int_add = do x <- integer
-                         space
-                         literal "+"
-                         space
-                         y <- integer
-                         return (x + y) in
-       parser int_add "222 + 333" @?= Success 555 ""
-
-
-    , testCase "Parse Int Fails" $
-        let int_add = do x <- integer
-                         space
-                         literal "+"
-                         space
-                         y <- integer
-                         return (x + y) in
-       assert $ failRegexpMatch "Expected.*literal.*\\+.*" $
-         parser int_add "222 - 333"
-    ]
-
-test_MonadPlus =
-    [ testGroup "Laws"
-      [ testProperty "Left Zero: mzero >>= f = mzero" $
-          \i -> let f = const $ if (i :: Int) >= 0 then return i else mzero in
-            parser (mzero >>= f) "" == parser mzero ""
-
-      , testProperty "Right Zero: m >> mzero = mzero" $
-          \p -> let m = Parser $ \_ -> (p :: Parse Integer) in
-            parser (m >> mzero <?> "") "" == (parser mzero "" :: Parse Int)
+      , testCase "Three ways with Kleene" $
+          parseRegex "ab*|c*d|(ef)*" @?= Right
+              (Alternative
+              (Alternative
+                  (Concat (MatchChar 'a') (Kleene (MatchChar 'b')))
+                  (Concat (Kleene (MatchChar 'c')) (MatchChar 'd')))
+                  (Kleene (Concat (MatchChar 'e') (MatchChar 'f'))))
       ]
     ]
 
-test_anyChar =
-    [ testCase "parseResult success" $
-        (parseResult "test" anyChar) @?= (Right 't')
 
-    , testCase "Empty strings give an error (parseResult)" $
-        (parseResult "" anyChar) @?= (Left "Expected a character, got nothing.")
+test_match =
+    [ testGroup "MatchEmpty"
+      [ testCase "Nothing" $ match MatchEmpty "" @?= True
+      , testCase "One Char" $ match MatchEmpty "a" @?= True
+      ]
 
-    , testCase "parseRemain success" $
-        (parseRemain "test" anyChar) @?= Right "est"
+    , testGroup "MatchChar"
+      [ testCase "Nothing" $ match (MatchChar 'c') "" @?= False
+      , testCase "Correct char" $ match (MatchChar 'c') "c" @?= True
+      , testCase "Incorrect char" $ match (MatchChar 'z') "c" @?= False
+      ]
 
-    , testProperty "parseResult of anyChar 'x.*' == 'x'" $
-        \s -> length s > 0 ==> parseResult s anyChar == Right (head s)
+    , testGroup "Concat"
+      [ testCase "All empty" $ match (Concat MatchEmpty MatchEmpty) "" @?= True
+      , testCase "One empty, correct char" $
+          match (Concat (MatchChar 'c') MatchEmpty) "c" @?= True
+      , testCase "One empty, incorrect char" $
+          match (Concat (MatchChar 'z') MatchEmpty) "c" @?= False
+      , testCase "Two chars, correct" $
+          match (Concat (MatchChar 'c') (MatchChar 'a')) "ca" @?= True
+      , testCase "Two chars, correct prefix" $
+          match (Concat (MatchChar 'c') (MatchChar 'a')) "cat" @?= True
+      , testCase "Two chars, first incorrect" $
+          match (Concat (MatchChar 'z') (MatchChar 'a')) "ca" @?= False
+      , testCase "Two chars, second incorrect" $
+          match (Concat (MatchChar 'c') (MatchChar 'z')) "ca" @?= False
+      , testCase "Three chars, correct" $
+          match (Concat (Concat (MatchChar 'c') (MatchChar 'a')) (MatchChar 't')) "cat" @?= True
+      ]
 
-    , testProperty "parseRemain of anyChar 'x.*' == '.*'" $
-        \s -> length s > 0 ==> parseRemain s anyChar == Right (tail s)
+    , testGroup "Alternative"
+      [ testCase "All empty" $
+          match (Alternative MatchEmpty MatchEmpty) "" @?= True
+      , testCase "One empty, correct char" $
+          match (Alternative (MatchChar 'c') MatchEmpty) "c" @?= True
+      , testCase "One empty, correct char" $
+          match (Alternative MatchEmpty (MatchChar 'c')) "c" @?= True
+      , testCase "One empty, incorrect char" $
+          match (Alternative (MatchChar 'z') MatchEmpty) "c" @?= True
+      , testCase "Two chars, first correct" $
+          match (Alternative (MatchChar 'c') (MatchChar 'a')) "c" @?= True
+      , testCase "Two chars, second correct" $
+          match (Alternative (MatchChar 'c') (MatchChar 'a')) "a" @?= True
+      , testCase "Two chars, correct prefix" $
+          match (Alternative (MatchChar 'c') (MatchChar 'a')) "cat" @?= True
+      , testCase "Two chars, both incorrect" $
+          match (Alternative (MatchChar 'z') (MatchChar 'a')) "ca" @?= False
+      , testCase "Three chars, correct" $
+          match (Alternative (Alternative (MatchChar 'c') (MatchChar 'a')) (MatchChar 't')) "t" @?= True
+      ]
+
+    , testGroup "Kleene"
+      [ testCase "All empty" $
+          match (Kleene MatchEmpty) "" @?= True
+      , testCase "Empty match, non-empty string" $
+          match (Kleene MatchEmpty) "c" @?= True
+      , testCase "One char" $
+          match (Kleene (MatchChar 'c')) "c" @?= True
+      , testCase "Three Chars" $
+          match (Kleene (MatchChar 'c')) "ccc" @?= True
+      , testCase "Group with concats" $
+          match (Kleene (Concat (MatchChar 'c') (MatchChar 'a'))) "caca" @?= True
+      , testCase "Group with alternative" $ match
+          (Kleene (Alternative (MatchChar 'c') (MatchChar 'a'))) "acac" @?= True
+      , testCase "Group with concats and alternative" $ match
+          (Kleene (Alternative (Concat (MatchChar '0') (MatchChar '1')) (Concat (MatchChar 'x') (MatchChar 'y')))) "0101xy01xy" @?= True
+      , testCase "Backtrack" $
+          match (Concat (Kleene (MatchChar 'a')) (MatchChar 'a')) "aaa" @?= True
+      ]
     ]
 
-test_oneOf =
-    [ testCase "parseResult success" $
-        parseResult "test" (oneOf "tx") @?= (Right 't')
-
-    , testCase "Empty strings give an error (parseResult)" $
-        parseResult "" (oneOf "t") @?=
-            Left "Expected one of \"t\", got nothing."
-
-    , testCase "A string without correct leading char gives an error" $
-        parseResult "abc" (oneOf "t") @?=
-            Left "Expected one of \"t\", got 'a'."
-
-    , testCase "parseRemain success" $
-        parseRemain "test" (oneOf "t") @?= Right "est"
-
-    , testProperty "parseResult of oneOf 'x' 'x.*' == 'x'" $
-        \s -> parseResult ('x' : s) (oneOf "x") == Right 'x'
-
-    , testProperty "parseRemain of oneOf 'x' 'x.*' == '.*'" $
-        \s -> parseRemain ('x' : s) (oneOf "x") == Right s
+test_parseMatch = let
+  assertErr r = case parseRegex r of
+      Right r' -> assertBool (printf "Expected parse failure, got %s" (show r')) False
+      Left e' -> assertBool "" True
+  assertMatch r s = case parseRegex r of
+      Right r' -> assertBool "" $ match r' s
+      Left e' -> assertBool (printf "Expected parse success, got %s" (show e')) False
+  in
+    [ testCase "Single char" $ assertMatch "a" "a"
+    , testCase "Multiple chars" $ assertMatch "cat" "cat"
+    , testCase "Kleene with empty string" $ assertMatch "a*" ""
+    , testCase "Kleene with one char" $ assertMatch "a*" "a"
+    , testCase "Kleene with three chars" $ assertMatch "a*" "aaa"
+    , testCase "Kleene with wrongs chars" $ assertMatch "a*" "bb"
+    , testCase "Alternation with empty alternative" $ assertMatch "a|" ""
+    , testCase "Alternation with empty alternative 2" $ assertMatch "a|" "a"
+    , testCase "Alternation with empty alternative 3" $ assertMatch "a|" "b"
+    , testCase "Unmatched parenthesis" $ assertErr "("
+    , testCase "Unmatched parenthesis 2" $ assertErr "(a|b"
     ]
+
+--             , ("a*", "a", True)
+--             , ("a*", "aa", True)
+--             , ("a*", "aaa", True)
+--             , ("a*", "b", True)
+--             , ("a*", "ab", True)
+--             , ("a|", "ab", True)
+--             , ("a|", "b", True)
+--             ]
+--
+-- matchTests :: (Regex, String, Bool) -> IO ()
+-- matchTests (r, s, t) = print (match r s == t)
+--
+-- main :: IO ()
+-- main = do
+--     parseTests
+--     putStrLn "----------------------"
+--     mapM_ matchTests match_tests
+--     putStrLn "----------------------"
+--     parseMatchTests

@@ -8,3 +8,6 @@ Atom :: Char | Special | Parenthetical
 Char :: <a non special character>
 Special :: "\*" | "\|" | "\(" | "\)" | "\\"
 Parenthetical :: "(" Regex ")"
+
+""
+"a|"
