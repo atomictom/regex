@@ -3,11 +3,28 @@
 Regex :: Alternative
 Alternative :: Concat { "|" Concat }
 Concat :: Kleene {Kleene}
-Kleene :: Atom ["*"]
-Atom :: Char | Special | Parenthetical
-Char :: <a non special character>
-Special :: "\*" | "\|" | "\(" | "\)" | "\\"
+Kleene :: Atom ["*"|"+"|"?"]
+Atom :: Char | Escaped | Special | Parenthetical
+Char :: <a non special or escaped character>
+Special :: "^" | "$" | "."
+Escaped :: "\*" | "\|" | "\(" | "\)" | "\\" | "\^" | "\$" | "\." | "\+" | "\?"
 Parenthetical :: "(" Regex ")"
 
-""
-"a|"
+
+Next Features:
+- Lazy repetition (ex ".*?")
+- Character sets (ex. "[0-9]")
+	- Negation (ex. "[^0-9]")
+- Counted repetition (ex. "a{2,3}")
+	- Lazy counted repetition (ex. "a{2,3}?")
+- Special sequences (ex. "\w")
+- Capture groups
+- Non-capturing groups
+- Named capture groups
+- Flags (ex. RE_DOTALL)
+- Inline flags (ex. (?i))
+- Lookahead?
+- Negative lookahead?
+- Lookbehind?
+- Negative lookbehind?
+- Backreferences?

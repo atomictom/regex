@@ -14,149 +14,121 @@ import qualified Data.List as List
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 
-data Regex = Alternative Regex Regex Regex
+data Regex = Alternative [Regex] Regex
+           | Optional Regex Regex
            | Kleene Regex Regex
+           | Kleene1 Regex Regex
            | MatchChar Char Regex
-           | MatchEmpty Regex
-           | End
+           | MatchAny Regex
+           | MatchStart Regex
+           | MatchEnd Regex
+           | Stop
            deriving (Show, Eq)
 
-data Match = Match String
+data RState = RState
+            { remaining :: String
+            , matched :: String
+            , consumed :: Int
+            } deriving (Show)
+
+data Match = Match RState
            | MatchFail
            deriving (Show)
 
 match :: Regex -> String -> Match
-match (Alternative r1 r2 cont) s =
-    case matchBoth r1 cont s of
-      Match s' -> Match s'
-      MatchFail -> matchBoth r2 cont s
-match (Kleene _ cont) [] = match cont []
-match k@(Kleene r cont) s =
-    case match r s of
-      Match s' -> case match k s' of
-                    m@(Match _) -> m
-                    MatchFail -> match cont s
-      MatchFail -> match cont s
-match (MatchChar _ _) [] = MatchFail
-match (MatchChar c cont) (x:xs) =
-    if c == x
-      then match cont xs
-      else MatchFail
-match (MatchEmpty cont) s = match cont s
-match End s = Match s
+match r s = match' r (RState s [] 0)
 
-matchBoth :: Regex -> Regex -> (String -> Match)
-matchBoth r1 r2 = \s -> case match r1 s of
-                    Match s' -> match r2 s'
+match' :: Regex -> RState -> Match
+match' (Alternative [] _) _ = MatchFail
+match' (Alternative (r:rs) cont) s =
+    case matchBoth r cont s of
+      m@(Match _) -> m
+      MatchFail -> match' (Alternative rs cont) s
+match' (Optional r cont) s = match' (Alternative [r, Stop] cont) s
+match' k@(Kleene r cont) s =
+    case match' r s of
+      Match s' -> if consumed s' == consumed s
+                    then match' cont s'
+                    else case match' k s' of
+                           m@(Match _) -> m
+                           MatchFail -> match' cont s
+      MatchFail -> match' cont s
+match' (Kleene1 r cont) s =
+    case match' r s of
+      Match s' -> match' (Kleene r cont) s'
+      MatchFail -> MatchFail
+match' (MatchChar _ _) (RState [] _ _) = MatchFail
+match' (MatchChar c cont) (RState (x:xs) m i) =
+    if c == x
+      then match' cont (RState xs (m ++ [x]) (i+1))
+      else MatchFail
+match' (MatchAny _) s@(RState [] _ _) = MatchFail
+match' (MatchAny cont) s@(RState (x:xs) m i) = match' cont (RState xs (m ++ [x]) (i+1))
+match' (MatchStart cont) s@(RState _ _ 0) = match' cont s
+match' (MatchStart _) _ = MatchFail
+match' (MatchEnd cont) s@(RState [] _ _) = match' cont s
+match' (MatchEnd _) _ = MatchFail
+match' Stop s = Match s
+
+matchBoth :: Regex -> Regex -> (RState -> Match)
+matchBoth r1 r2 = \s -> case match' r1 s of
+                    Match s' -> match' r2 s'
                     MatchFail -> MatchFail
 
 
--- match2 :: Regex -> String -> (Bool, String)
--- -- Kleene
--- match2 (Kleene r) [] = (True, [])
--- match2 k@(Kleene r) s =
---     let l = length s
---         (b', s') = match2 r s
---         l' = length s' in
---       if b' && l /= l'
---         then match2 k s'
---         else (True, s)
--- -- Alternative
--- match2 (Alternative r1 r2) s =
---     let m@(b', _) = match2 r1 s in
---       if b'
---         then m
---         else match2 r2 s
--- -- Concat
--- match2 c@(Concat k@(Kleene r1) r2) s =
---     let l = length s
---         (b', s') = match2 r1 s
---         l' = length s' in
---       if b' && l /= l'
---         then match2 c s'
---         else let m@(b'', s'') = match2 r2 s' in
---           if b''
---             then m
---             else
---
--- match2 (Concat r1 r2) s =
---     let m@(b', s') = match2 r1 s in
---       if b'
---         then match2 r2 s'
---         else m
--- -- MatchChar
--- match2 (MatchChar s) [] = (False, [])
--- match2 (MatchChar c) (x:xs) = (c == x, xs)
--- -- MatchEmpty
--- match2 MatchEmpty s = (True, s)
---
--- match :: Regex -> String -> Bool
--- match r s = runIdentity (evalStateT (match' r) s)
--- -- match r s = let (b', _) = match2 r s in b'
---
--- match' :: Regex -> StateT String Identity Bool
--- match' k@(Kleene r) = do
---   before <- length <$> get
---   continue <- match' r
---   after <- length <$> get
---   if continue && before /= after
---     then match' k
---     else return True
--- match' (Alternative r1 r2) = do
---     s <- get
---     b1 <- match' r1
---     if b1
---       then return True
---       else put s >> match' r2
--- match' (Concat r1 r2) = do
---     b1 <- match' r1
---     b2 <- match' r2
---     return (b1 && b2)
--- match' (MatchChar c) = do
---     s <- get
---     if null s || c /= head s
---       then return False
---       else put (tail s) >> return True
--- match' MatchEmpty = return True
+parseRegex :: String -> Either String Regex
+parseRegex s = parseResult s (regex <* eof)
 
--- parseRegex :: String -> Either String Regex
--- parseRegex s = parseResult s (regex <* eof)
---
--- regex :: Parser Regex
--- regex = alternative
---
--- alternative :: Parser Regex
--- alternative = chainl1 concatenation (Alternative <$ char '|')
---
--- concatenation :: Parser Regex
--- concatenation = chainl1 kleene (Concat <$ lookahead anyChar) <|> emptyRegex
---
--- kleene :: Parser Regex
--- kleene = do
---     r <- atom
---     k <- optional (char '*')
---     case k  of
---       Nothing -> return r
---       Just _ -> return (Kleene r)
---
--- atom :: Parser Regex
--- atom = asum [ between (char '(') regex (char ')')
---             , escapedChar
---             , normalChar
---             ]
---
--- specialChars :: [Char]
--- specialChars = "|*()\\"
---
--- escapedChar :: Parser Regex
--- escapedChar = MatchChar <$> escaped
---   where
---     escaped :: Parser Char
---     escaped = char '\\' *> asum (map char specialChars)
---
---
--- normalChar :: Parser Regex
--- normalChar = MatchChar <$> anyBut specialChars
---
--- emptyRegex :: Parser Regex
--- emptyRegex = MatchEmpty <$ pure ()
+regex :: Parser Regex
+regex = do
+    a <- alternative
+    return (a Stop)
+
+alternative :: Parser (Regex -> Regex)
+alternative = do
+    as <- sepBy1 (char '|') atom
+    case as of
+      -- Hack to remove Alternative in case there's only one option. In
+      -- this case, the next Regex will always be "Stop" so we can ignore
+      -- it.
+      [r] -> return (const r)
+      otherwise -> return $ Alternative as
+
+atom :: Parser Regex
+atom = do
+  a <- optional $ asum [ paren
+                       , escapedChar
+                       , specialChar
+                       , normalChar
+                       ]
+  case a of
+    Just a' -> do
+      k <- optional $ asum [ Kleene <$ char '*'
+                           , Kleene1 <$ char '+'
+                           , Optional <$ char '?'
+                           ]
+      c <- atom
+      case k of
+        Nothing -> return $ a' c
+        Just r -> return $ r (a' Stop) c
+    Nothing -> return Stop
+
+paren :: Parser (Regex -> Regex)
+paren = do
+  b <- between (char '(') alternative (char ')')
+  return $ b
+
+specialChar :: Parser (Regex -> Regex)
+specialChar = asum [ MatchStart <$ char '^'
+                   , MatchEnd <$ char '$'
+                   , MatchAny <$ char '.'
+                   ]
+
+reservedChars :: [Char]
+reservedChars = ".^$|*+?()\\"
+
+escapedChar :: Parser (Regex -> Regex)
+escapedChar = MatchChar <$> (char '\\' *> asum (map char reservedChars))
+
+normalChar :: Parser (Regex -> Regex)
+normalChar = MatchChar <$> anyBut reservedChars

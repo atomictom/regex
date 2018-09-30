@@ -155,6 +155,14 @@ sepBy sep p = do
       Nothing -> return []
       Just a -> (a:) <$> ((sep *> sepBy sep p) <|> return [])
 
+sepBy1 :: Parser b -> Parser a -> Parser [a]
+sepBy1 sep p = do
+    x <- p
+    c <- optional sep
+    case c of
+      Just _ -> (x:) <$> sepBy sep p
+      Nothing -> return [x]
+
 chainr1 :: Parser a -> Parser (a -> a -> a) -> Parser a
 chainr1 p op = do
     x <- p
