@@ -1,8 +1,10 @@
--- This file has been generated from package.yaml by hpack version 0.20.0.
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.31.1.
 --
 -- see: https://github.com/sol/hpack
 --
--- hash: 52b3de8dea7b0d7fabedd884d7304ff9d9c1d59048e6a87e584f4c09278ea930
+-- hash: ac78792961c24f26bb8984205b2c9e139ff86920cc321c40291805baa74a6bfb
 
 name:           regex
 version:        0.1.0.0
@@ -15,11 +17,9 @@ copyright:      2018 Thomas Manning
 license:        BSD3
 license-file:   LICENSE
 build-type:     Simple
-cabal-version:  >= 1.10
-
 extra-source-files:
-    ChangeLog.md
     README.md
+    ChangeLog.md
 
 source-repository head
   type: git
